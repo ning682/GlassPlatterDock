@@ -1,0 +1,16 @@
+{
+  "portable_checks_passed": true,
+  "unittest_cases": 16,
+  "production_c_geometry_assertions": 16,
+  "objc_sdk_parse_units": 4,
+  "objc_swift_header_is_shim": true,
+  "swift_native_compile": false,
+  "apple_native_link_sign": false,
+  "device_test": false,
+  "workflow_dispatched": false,
+  "package_produced": false,
+  "installed": false,
+  "injected": false,
+  "restarted": false,
+  "published_binary": false
+}

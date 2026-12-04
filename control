@@ -1,0 +1,9 @@
+Package: com.ning.glassplatterdock
+Name: GlassPlatterDock
+Version: 0.1.0
+Architecture: iphoneos-arm64
+Description: Live system blur and GlassPlatter rim for the SpringBoard floating Dock.
+Maintainer: Ning
+Author: Ning
+Section: Tweaks
+Depends: firmware (>= 15.0), preferenceloader

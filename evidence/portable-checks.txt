@@ -1,0 +1,47 @@
+GlassPlatterDock portable verification
+UTC: 2026-12-04T19:20:50.094379+00:00
+Host: Linux-4.20.69-ish-aarch64-with
+No native compilation/linking or device execution.
+
+$ python3 tools/check.py
+{
+  "portable_contract_checks": 45,
+  "vendor_byte_identical": true,
+  "native_build": false,
+  "device_test": false
+}
+exit=0
+$ python3 -m unittest discover -s tests -p *_test.py -v
+test_already_hidden_not_claimed (geometry_test.Tests.test_already_hidden_not_claimed) ... ok
+test_disable_restore (geometry_test.Tests.test_disable_restore) ... ok
+test_exception_clears_busy (geometry_test.Tests.test_exception_clears_busy) ... ok
+test_external_write_not_clobbered (geometry_test.Tests.test_external_write_not_clobbered) ... ok
+test_inherited_orig_once (geometry_test.Tests.test_inherited_orig_once) ... ok
+test_material_replacement (geometry_test.Tests.test_material_replacement) ... ok
+test_native_callback_latest_alpha_restored (geometry_test.Tests.test_native_callback_latest_alpha_restored) ... ok
+test_native_callback_zero_is_respected (geometry_test.Tests.test_native_callback_zero_is_respected) ... ok
+test_native_update_preserved (geometry_test.Tests.test_native_update_preserved) ... ok
+test_offset_not_dock_bounds (geometry_test.Tests.test_offset_not_dock_bounds) ... ok
+test_production_geometry (geometry_test.Tests.test_production_geometry) ... 16 production geometry assertions passed (host C, not Apple runtime)
+ok
+test_shared_background_one_owner (geometry_test.Tests.test_shared_background_one_owner) ... ok
+test_transformed_copy (geometry_test.Tests.test_transformed_copy) ... ok
+test_unknown_geometry_restores (geometry_test.Tests.test_unknown_geometry_restores) ... ok
+test_window_detach_restore_rebind (geometry_test.Tests.test_window_detach_restore_rebind) ... ok
+test_both_prefixes_and_reproducibility (packaging_test.Packaging.test_both_prefixes_and_reproducibility) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 0.651s
+
+OK
+exit=0
+
+$ python3 tools/check_objc_syntax.py --sdk /opt/theos/sdks/iPhoneOS16.5.sdk
+{
+  "objc_sdk_parse_units": 4,
+  "swift_header": "declaration shim only",
+  "native_build": false,
+  "native_link": false,
+  "device_test": false
+}
+exit=0

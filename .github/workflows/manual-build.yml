@@ -1,0 +1,29 @@
+name: Manual Xcode build
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Native architecture / jailbreak scheme
+        type: choice
+        options: [all, arm64, arm64e]
+        default: all
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Portable source and model tests
+        run: |
+          python3 tools/check.py
+          python3 -m unittest discover -s tests -p '*_test.py' -v
+      - name: Explicit manual native build
+        run: python3 tools/build.py --arch '${{ inputs.architecture }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassPlatterDock-manual-build
+          path: |
+            dist/*
+            build/*/*.dependencies.txt
+          if-no-files-found: error
