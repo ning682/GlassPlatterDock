@@ -30,4 +30,9 @@ static inline int GPDValidTransform(double a, double b, double c, double d, doub
     return isfinite(a) && isfinite(b) && isfinite(c) && isfinite(d) && isfinite(tx) && isfinite(ty)
         && fabs(a*d-b*c) >= 0.0001;
 }
+// The named native floating-platter host can use private clipping not visible
+// as public CALayer cornerRadius. Generic Dock hosts still require evidence.
+static inline int GPDShapeAllowed(int capsuleEvidence, int knownFloating) {
+    return capsuleEvidence || knownFloating;
+}
 #endif

@@ -45,18 +45,6 @@ static void GPDDiagnose(UIView *dock, NSString *message) {
 }
 @end
 
-static id GPDGetObject(UIView *dock, NSString *name) {
-    SEL sel = NSSelectorFromString(name);
-    if ([dock respondsToSelector:sel]) {
-        NSMethodSignature *sig = [dock methodSignatureForSelector:sel];
-        if (sig.numberOfArguments == 2 && sig.methodReturnType[0] == '@') {
-            return ((id(*)(id,SEL))objc_msgSend)(dock, sel);
-        }
-    }
-    Ivar ivar = class_getInstanceVariable(object_getClass(dock), name.UTF8String);
-    if (ivar && ivar_getTypeEncoding(ivar)[0] == '@') return object_getIvar(dock, ivar);
-    return nil;
-}
 
 static BOOL GPDMaterialDecoration(UIView *view) {
     NSString *name = NSStringFromClass(view.class);
@@ -100,6 +88,18 @@ static BOOL GPDCapsuleLayer(CALayer *layer, CALayer *root, CGRect bounds, NSUInt
     return NO;
 }
 
+// Resolve only the two supported Dock hosts; never attach to other material views.
+static UIView *GPDTargetDock(UIView *view) {
+    Class floating = NSClassFromString(@"SBFloatingDockPlatterView");
+    Class standard = NSClassFromString(@"SBDockView");
+    UIView *fallback = nil;
+    for (NSUInteger depth = 0; view && depth < 8; depth++, view = view.superview) {
+        if (floating && [view isKindOfClass:floating]) return view;
+        if (!fallback && standard && [view isKindOfClass:standard]) fallback = view;
+    }
+    return fallback;
+}
+
 static BOOL GPDGeometry(UIView *dock, UIView *native) {
     if (!native || native == dock || !native.superview || ![native isDescendantOfView:dock]) return NO;
     if (!dock.window || native.window != dock.window || native.hidden) return NO;
@@ -109,8 +109,14 @@ static BOOL GPDGeometry(UIView *dock, UIView *native) {
     if (GPDContainsForeground(native)) return NO;
     CGRect b = native.bounds;
     // Upstream raster math is capsule-specific. Unknown/rounded rectangles stay native.
+    BOOL capsule = GPDCapsuleLayer(native.layer, native.layer, b, 0, NO);
+    Class floating = NSClassFromString(@"SBFloatingDockPlatterView");
+    BOOL knownFloating = floating && [dock isKindOfClass:floating];
+    // MTMaterialView's private backdrop can encode its shape without public
+    // cornerRadius/mask evidence. The explicit floating-platter host is a
+    // supported fallback, still constrained to a unique foreground-free material.
     if (!GPDValidCapsule(b.origin.x, b.origin.y, b.size.width, b.size.height, b.size.height/2) ||
-        !GPDCapsuleLayer(native.layer, native.layer, b, 0, NO)) return NO;
+        !GPDShapeAllowed(capsule, knownFloating)) return NO;
     CGAffineTransform t = native.transform;
     if (!CATransform3DIsAffine(native.layer.transform) || !GPDValidTransform(t.a, t.b, t.c, t.d, t.tx, t.ty)) return NO;
     if (!isfinite(native.center.x) || !isfinite(native.center.y)) return NO;
@@ -124,16 +130,34 @@ static BOOL GPDGeometry(UIView *dock, UIView *native) {
     return fabs(anchor.x - 0.5) < 0.0001 && fabs(anchor.y - 0.5) < 0.0001;
 }
 
-static UIView *GPDFindBackground(UIView *dock) {
-    for (NSString *name in @[@"backgroundView", @"_backgroundView", @"_backgroundMaterialView"]) {
-        id value = GPDGetObject(dock, name);
-        if ([value isKindOfClass:UIView.class]) {
-            BOOL accepted = GPDGeometry(dock, value);
-            GPDDiagnose(dock, [NSString stringWithFormat:@"candidate=%@ class=%@ geometry=%@ (material/foreground/capsule/window/transform/outset/anchor gates)", name, NSStringFromClass([value class]), accepted ? @"accepted" : @"rejected"]);
-            if (accepted) return value;
-        }
+// Search actual view structure, not just version-specific ivar names.
+// Stop at a material root so its nested internal materials are not ambiguous.
+static void GPDCollectBackgrounds(UIView *dock, UIView *view, NSUInteger depth,
+                                  NSUInteger *visited, NSMutableArray<UIView *> *found) {
+    if (!view || depth > 4 || ++(*visited) > 64 || found.count > 1) return;
+    if (view != dock) {
+        // Never rediscover the UIVisualEffectView inside our own replacement.
+        if ([view isKindOfClass:GPDGlassPlatterView.class]) return;
+        if (GPDGeometry(dock, view)) { if (![found containsObject:view]) [found addObject:view]; return; }
+        if ([view isKindOfClass:UIControl.class] || [view isKindOfClass:UILabel.class]) return;
+        NSString *name = NSStringFromClass(view.class);
+        if ([name rangeOfString:@"Icon" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+            [name rangeOfString:@"Separator" options:NSCaseInsensitiveSearch].location != NSNotFound) return;
     }
-    return nil;
+    for (UIView *child in view.subviews) GPDCollectBackgrounds(dock, child, depth+1, visited, found);
+}
+
+static UIView *GPDFindBackground(UIView *dock) {
+    NSMutableArray<UIView *> *found = [NSMutableArray array];
+    NSUInteger visited = 0;
+    GPDCollectBackgrounds(dock, dock, 0, &visited, found);
+    // A truncated traversal must not turn an ambiguous background into a match.
+    if (visited > 64 || found.count != 1) {
+        GPDDiagnose(dock, [NSString stringWithFormat:@"discovery candidates=%lu visited=%lu; retaining native", (unsigned long)found.count, (unsigned long)visited]);
+        return nil;
+    }
+    GPDDiagnose(dock, [NSString stringWithFormat:@"background accepted class=%@", NSStringFromClass(found.firstObject.class)]);
+    return found.firstObject;
 }
 
 static void GPDUpdate(UIView *dock) {
@@ -203,19 +227,43 @@ static void GPDHook(Class cls, SEL selector) {
     IMP original = method_getImplementation(method);
     // Capture one original per class + selector; never one global IMP shared by subclasses.
     IMP replacement = imp_implementationWithBlock(^(UIView *view) {
-        BOOL outer = ![objc_getAssociatedObject(view, GPDBusyKey) boolValue];
-        if (outer) objc_setAssociatedObject(view, GPDBusyKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        UIView *dock = GPDTargetDock(view);
+        if (!dock) { ((void(*)(id,SEL))original)(view, selector); return; }
+        BOOL outer = ![objc_getAssociatedObject(dock, GPDBusyKey) boolValue];
+        if (outer) objc_setAssociatedObject(dock, GPDBusyKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         @try {
-            if (outer) [objc_getAssociatedObject(view, GPDStateKey) prepareNativeLayout];
+            if (outer) [objc_getAssociatedObject(dock, GPDStateKey) prepareNativeLayout];
             ((void(*)(id,SEL))original)(view, selector);
-            if (outer) { [GPDDocks addObject:view]; GPDUpdate(view); }
+            if (outer) { [GPDDocks addObject:dock]; GPDUpdate(dock); }
         } @finally {
-            if (outer) objc_setAssociatedObject(view, GPDBusyKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (outer) objc_setAssociatedObject(dock, GPDBusyKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     });
     // An inherited method must be added on this class, not replaced on its superclass.
     if (!class_addMethod(cls, selector, replacement, method_getTypeEncoding(method))) {
         method_setImplementation(class_getInstanceMethod(cls, selector), replacement);
+    }
+}
+
+static void GPDDiscoverVisibleDocks(void) {
+    NSMutableArray<UIView *> *queue = [NSMutableArray array];
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if ([scene isKindOfClass:UIWindowScene.class])
+            [queue addObjectsFromArray:((UIWindowScene *)scene).windows];
+    }
+    NSUInteger cursor = 0;
+    while (cursor < queue.count && cursor < 2048) {
+        UIView *view = queue[cursor++];
+        UIView *dock = GPDTargetDock(view);
+        if (dock == view) {
+            [GPDDocks addObject:dock];
+            if (![objc_getAssociatedObject(dock, GPDBusyKey) boolValue]) {
+                objc_setAssociatedObject(dock, GPDBusyKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                @try { GPDUpdate(dock); }
+                @finally { objc_setAssociatedObject(dock, GPDBusyKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+            }
+        }
+        if (queue.count < 2048) [queue addObjectsFromArray:view.subviews];
     }
 }
 
@@ -230,11 +278,13 @@ __attribute__((constructor)) static void GPDStart(void) {
                 CFSTR("com.ning.glassplatterdock.preferences.changed"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
             [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification
                 object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { GPDReload(); }];
-            for (NSString *name in @[@"SBDockView", @"SBFloatingDockPlatterView"]) {
+            for (NSString *name in @[@"SBDockView", @"SBFloatingDockPlatterView", @"MTMaterialView"]) {
                 NSLog(@"[GlassPlatterDock] hook class=%@ available=%d", name, NSClassFromString(name) != Nil);
                 GPDHook(NSClassFromString(name), @selector(layoutSubviews));
                 GPDHook(NSClassFromString(name), @selector(didMoveToWindow));
             }
+            // Material callbacks cover subsequent layouts; seed already visible Docks.
+            GPDDiscoverVisibleDocks();
         });
     });
 }

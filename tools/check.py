@@ -23,7 +23,7 @@ def main():
     switches=[x for x in root['items'] if x['cell']=='PSSwitchCell']
     check(len(switches)==1 and switches[0]['key']=='Enabled','one working switch')
     control=(R/'control').read_text()
-    for s in ['Package: com.ning.glassplatterdock','Version: 0.1.2','Author: Ning']:check(s in control,s)
+    for s in ['Package: com.ning.glassplatterdock','Version: 0.1.3','Author: Ning']:check(s in control,s)
     workflow=(R/'.github/workflows/manual-build.yml').read_text()
     check('workflow_dispatch:' in workflow,'manual dispatch')
     check(not re.search(r'^\s+(push|pull_request|schedule|workflow_run):',workflow,re.M),'no automatic workflow')
@@ -35,6 +35,10 @@ def main():
     for forbidden in ['drawViewHierarchy','renderInContext','snapshotView','MTLCreateSystemDefaultDevice','GlassSwitchDock','TODO','FIXME']:check(forbidden not in sources,'no '+forbidden)
     check('@objc(GPDGlassPlatterView)' in sources,'Swift ObjC runtime name')
     check('GlassPlatterDock-Swift.h' in hook,'generated Swift header used')
+    for text in ['GPDTargetDock', 'GPDCollectBackgrounds', 'visited > 64', 'found.count != 1', 'GPDShapeAllowed(capsule, knownFloating)', 'GPDDiscoverVisibleDocks', '@"MTMaterialView"']:
+        check(text in hook, 'discovery contract '+text)
+    check('test_discovery_native.py' in workflow, 'production discovery fixture runs in manual CI')
+
     check(not list(R.rglob('*.png')),'no unapproved icon')
     subprocess.run(['sh','-n',str(R/'tools/build.sh')],check=True);n+=1
     print(json.dumps({'portable_contract_checks':n,'vendor_byte_identical':True,'native_build':False,'device_test':False},indent=2))

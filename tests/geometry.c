@@ -33,5 +33,9 @@ int main(void) {
     assert(!GPDLayerCapsuleEvidence(0,0,383,62.6667,0,0,383,62.6667,0,1));
     assert(!GPDLayerCapsuleEvidence(0,0,383,62.6667,0,0,383,62.6667,31.33335,0));
     assert(!GPDLayerCapsuleEvidence(0,0,383,20,0,0,383,62.6667,31.33335,1));
-    puts("30 production geometry assertions passed (host C, not Apple runtime)");
+    assert(GPDShapeAllowed(1,0));
+    assert(GPDShapeAllowed(0,1));
+    assert(GPDShapeAllowed(1,1));
+    assert(!GPDShapeAllowed(0,0));
+    puts("34 production geometry assertions passed (host C, not Apple runtime)");
 }

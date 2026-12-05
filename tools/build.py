@@ -57,7 +57,7 @@ def build(arch):
     # Seal the complete bundle after resources have been staged.
     run('codesign','--force','--sign','-','--timestamp=none',pb)
     run('codesign','--verify','--strict',pb)
-    dest=R/'dist'/f'com.ning.glassplatterdock_0.1.2_iphoneos-{arch}.deb'
+    dest=R/'dist'/f'com.ning.glassplatterdock_0.1.3_iphoneos-{arch}.deb'
     digest=mkdeb.build(stage,dest)
     (dest.with_suffix('.deb.sha256')).write_text(digest+'  '+dest.name+'\n')
     print(json.dumps({'file':str(dest),'sha256':digest,'arch':arch,'native_build':True,'device_test':False}))
