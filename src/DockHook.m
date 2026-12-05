@@ -10,6 +10,14 @@ static const void *GPDStateKey = &GPDStateKey, *GPDBusyKey = &GPDBusyKey;
 static const void *GPDOwnerKey = &GPDOwnerKey;
 static BOOL GPDEnabled = YES;
 static NSHashTable<UIView *> *GPDDocks;
+static const void *GPDDiagnosticKey = &GPDDiagnosticKey;
+static void GPDDiagnose(UIView *dock, NSString *message) {
+    NSMutableSet *seen = objc_getAssociatedObject(dock, GPDDiagnosticKey);
+    if (!seen) { seen = [NSMutableSet set]; objc_setAssociatedObject(dock, GPDDiagnosticKey, seen, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    if (seen.count >= 12 || [seen containsObject:message]) return;
+    [seen addObject:message];
+    NSLog(@"[GlassPlatterDock] dock=%@ %@", NSStringFromClass(dock.class), message);
+}
 
 @interface GPDState : NSObject
 @property(nonatomic, weak) UIView *dock;
@@ -119,7 +127,11 @@ static BOOL GPDGeometry(UIView *dock, UIView *native) {
 static UIView *GPDFindBackground(UIView *dock) {
     for (NSString *name in @[@"backgroundView", @"_backgroundView", @"_backgroundMaterialView"]) {
         id value = GPDGetObject(dock, name);
-        if ([value isKindOfClass:UIView.class] && GPDGeometry(dock, value)) return value;
+        if ([value isKindOfClass:UIView.class]) {
+            BOOL accepted = GPDGeometry(dock, value);
+            GPDDiagnose(dock, [NSString stringWithFormat:@"candidate=%@ class=%@ geometry=%@ (material/foreground/capsule/window/transform/outset/anchor gates)", name, NSStringFromClass([value class]), accepted ? @"accepted" : @"rejected"]);
+            if (accepted) return value;
+        }
     }
     return nil;
 }
@@ -128,7 +140,7 @@ static void GPDUpdate(UIView *dock) {
     GPDState *state = objc_getAssociatedObject(dock, GPDStateKey);
     if (!GPDEnabled || !dock.window || UIAccessibilityIsReduceTransparencyEnabled()) { [state restore]; return; }
     UIView *native = GPDFindBackground(dock);
-    if (!native) { [state restore]; return; }
+    if (!native) { GPDDiagnose(dock, @"no validated background; retaining native effect"); [state restore]; return; }
     GPDState *owner = objc_getAssociatedObject(native, GPDOwnerKey);
     if (owner && owner != state) { [state restore]; return; }
     if (!state) {
@@ -219,6 +231,7 @@ __attribute__((constructor)) static void GPDStart(void) {
             [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification
                 object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { GPDReload(); }];
             for (NSString *name in @[@"SBDockView", @"SBFloatingDockPlatterView"]) {
+                NSLog(@"[GlassPlatterDock] hook class=%@ available=%d", name, NSClassFromString(name) != Nil);
                 GPDHook(NSClassFromString(name), @selector(layoutSubviews));
                 GPDHook(NSClassFromString(name), @selector(didMoveToWindow));
             }

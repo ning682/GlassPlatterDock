@@ -6,7 +6,7 @@ class Metadata(unittest.TestCase):
   entry=plistlib.loads((R/'packaging/PreferenceLoader.plist').read_bytes())['entry']
   info=plistlib.loads((R/'prefs/Info.plist').read_bytes())
   version=dict(line.split(': ',1) for line in (R/'control').read_text().splitlines() if ': ' in line)['Version']
-  self.assertEqual(version,'0.1.1')
+  self.assertEqual(version,'0.1.2')
   self.assertEqual(info['CFBundleVersion'],version)
   self.assertEqual(info['CFBundleShortVersionString'],version)
   self.assertTrue(entry['isController'])
