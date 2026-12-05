@@ -23,7 +23,7 @@ def main():
     switches=[x for x in root['items'] if x['cell']=='PSSwitchCell']
     check(len(switches)==1 and switches[0]['key']=='Enabled','one working switch')
     control=(R/'control').read_text()
-    for s in ['Package: com.ning.glassplatterdock','Version: 0.1.0','Author: Ning']:check(s in control,s)
+    for s in ['Package: com.ning.glassplatterdock','Version: 0.1.1','Author: Ning']:check(s in control,s)
     workflow=(R/'.github/workflows/manual-build.yml').read_text()
     check('workflow_dispatch:' in workflow,'manual dispatch')
     check(not re.search(r'^\s+(push|pull_request|schedule|workflow_run):',workflow,re.M),'no automatic workflow')

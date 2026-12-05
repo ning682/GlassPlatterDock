@@ -50,14 +50,45 @@ static id GPDGetObject(UIView *dock, NSString *name) {
     return nil;
 }
 
+static BOOL GPDMaterialDecoration(UIView *view) {
+    NSString *name = NSStringFromClass(view.class);
+    return [name containsString:@"VisualEffect"] || [name containsString:@"Backdrop"] ||
+        [name containsString:@"Material"];
+}
+
 static BOOL GPDContainsForeground(UIView *view) {
     // Never hide a material that is also hosting Dock content.
     if ([view isKindOfClass:UIControl.class] || [view isKindOfClass:UILabel.class]) return YES;
     NSString *name = NSStringFromClass(view.class);
     if ([name rangeOfString:@"Icon" options:NSCaseInsensitiveSearch].location != NSNotFound ||
         [name rangeOfString:@"Separator" options:NSCaseInsensitiveSearch].location != NSNotFound) return YES;
-    if ([view isKindOfClass:UIVisualEffectView.class] && ((UIVisualEffectView *)view).contentView.subviews.count > 0) return YES;
+    if ([view isKindOfClass:UIVisualEffectView.class]) {
+        for (UIView *child in ((UIVisualEffectView *)view).contentView.subviews)
+            if (!GPDMaterialDecoration(child) || GPDContainsForeground(child)) return YES;
+    }
     for (UIView *child in view.subviews) if (GPDContainsForeground(child)) return YES;
+    return NO;
+}
+
+// Require actual capsule clipping evidence, never infer a radius from aspect ratio.
+static BOOL GPDCapsuleLayer(CALayer *layer, CALayer *root, CGRect bounds, NSUInteger depth, BOOL mask) {
+    if (!layer || depth > 4) return NO;
+    CGRect covered = [layer convertRect:layer.bounds toLayer:root];
+    if (!GPDLayerCovers(covered.origin.x, covered.origin.y, covered.size.width, covered.size.height,
+                        bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height)) return NO;
+    if (GPDLayerCapsuleEvidence(covered.origin.x, covered.origin.y, covered.size.width, covered.size.height,
+        bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height,
+        layer.cornerRadius, mask || layer == root || layer.masksToBounds)) return YES;
+    if (mask && [layer isKindOfClass:CAShapeLayer.class]) {
+        CGPathRef path = ((CAShapeLayer *)layer).path;
+        CGPathRef capsule = CGPathCreateWithRoundedRect(layer.bounds, layer.bounds.size.height/2, layer.bounds.size.height/2, NULL);
+        BOOL matches = path && CGPathEqualToPath(path, capsule);
+        CGPathRelease(capsule);
+        if (matches) return YES;
+    }
+    if (GPDCapsuleLayer(layer.mask, root, bounds, depth+1, YES)) return YES;
+    for (CALayer *child in layer.sublayers)
+        if (GPDCapsuleLayer(child, root, bounds, depth+1, NO)) return YES;
     return NO;
 }
 
@@ -70,13 +101,16 @@ static BOOL GPDGeometry(UIView *dock, UIView *native) {
     if (GPDContainsForeground(native)) return NO;
     CGRect b = native.bounds;
     // Upstream raster math is capsule-specific. Unknown/rounded rectangles stay native.
-    if (!GPDValidCapsule(b.origin.x, b.origin.y, b.size.width, b.size.height, native.layer.cornerRadius)) return NO;
+    if (!GPDValidCapsule(b.origin.x, b.origin.y, b.size.width, b.size.height, b.size.height/2) ||
+        !GPDCapsuleLayer(native.layer, native.layer, b, 0, NO)) return NO;
     CGAffineTransform t = native.transform;
     if (!CATransform3DIsAffine(native.layer.transform) || !GPDValidTransform(t.a, t.b, t.c, t.d, t.tx, t.ty)) return NO;
     if (!isfinite(native.center.x) || !isfinite(native.center.y)) return NO;
     CGRect inDock = [native convertRect:b toView:dock];
-    CGRect allowed = CGRectInset(dock.bounds, -2, -2);
-    if (CGRectIsNull(inDock) || CGRectIsEmpty(inDock) || !CGRectContainsRect(allowed, inDock)) return NO;
+    CGRect d = dock.bounds;
+    if (CGRectIsNull(inDock) || CGRectIsEmpty(inDock) ||
+        !GPDValidOutset(d.origin.x, d.origin.y, d.size.width, d.size.height,
+                       inDock.origin.x, inDock.origin.y, inDock.size.width, inDock.size.height)) return NO;
     // Normal UIKit anchors are required for exact bounds/center/transform copying.
     CGPoint anchor = native.layer.anchorPoint;
     return fabs(anchor.x - 0.5) < 0.0001 && fabs(anchor.y - 0.5) < 0.0001;

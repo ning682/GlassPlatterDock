@@ -18,5 +18,20 @@ int main(void) {
     assert(!GPDValidTransform(0,0,0,1,0,0));
     assert(!GPDValidTransform(1,0,0,1,NAN,0));
     assert(!GPDValidTransform(INFINITY,0,0,1,0,0));
-    puts("16 production geometry assertions passed (host C, not Apple runtime)");
+    // Screenshot: parent coordinates, conditional on the hooked parent matching.
+    assert(GPDValidOutset(0,0,412.3334,55.3333,14.6667,-3.6667,383,62.6667));
+    assert(!(-3.6667 >= -2)); // 0.1.0 necessarily rejected this y.
+    assert(GPDValidOutset(0,0,412,63,14,-8,383,63));
+    assert(!GPDValidOutset(0,0,412,63,14,-8.01,383,63));
+    assert(!GPDValidOutset(0,0,412,63,14,0,500,63));
+    assert(!GPDValidOutset(0,0,412,63,NAN,0,383,63));
+    assert(GPDLayerCovers(0,0,383,62.6667,0,0,383,62.6667));
+    assert(!GPDLayerCovers(0,0,383,30,0,0,383,62.6667));
+    assert(!GPDLayerCovers(0,4,383,62.6667,0,0,383,62.6667));
+    assert(!GPDLayerCovers(NAN,0,383,62.6667,0,0,383,62.6667));
+    assert(GPDLayerCapsuleEvidence(0,0,383,62.6667,0,0,383,62.6667,31.33335,1));
+    assert(!GPDLayerCapsuleEvidence(0,0,383,62.6667,0,0,383,62.6667,0,1));
+    assert(!GPDLayerCapsuleEvidence(0,0,383,62.6667,0,0,383,62.6667,31.33335,0));
+    assert(!GPDLayerCapsuleEvidence(0,0,383,20,0,0,383,62.6667,31.33335,1));
+    puts("30 production geometry assertions passed (host C, not Apple runtime)");
 }

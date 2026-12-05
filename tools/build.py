@@ -24,7 +24,8 @@ def build(arch):
     run(*swift,'-parse-as-library','-whole-module-optimization','-emit-object','-emit-module','-emit-module-path',b/'GlassPlatterDock.swiftmodule','-emit-objc-header','-emit-objc-header-path',b/'GlassPlatterDock-Swift.h',R/'Vendor/GlassPlatter/GlassPlatterView.swift',R/'src/GlassPlatterDock.swift','-o',b/'Glass.o')
     run('xcrun','--sdk','iphoneos','clang',*common,'-c',R/'src/DockHook.m','-o',b/'DockHook.o')
     flags=['-Xlinker','-undefined','-Xlinker','error','-Xlinker','-rpath','-Xlinker','/usr/lib/swift']
-    if arch=='arm64e':flags+=['-L'+str(R/'packaging/stubs'),'-Xlinker','-needed-lroothide']
+    # No jbroot/dlopen/custom resource paths are used by either binary.
+    # Match working Clock/CC18: do not force an unused /usr/lib/libroothide load.
     dylib=b/'GlassPlatterDock.dylib'
     run(*swift,'-emit-library',b/'Glass.o',b/'DockHook.o','-framework','UIKit','-framework','QuartzCore','-framework','Accelerate','-framework','CoreFoundation',*flags,'-Xlinker','-install_name','-Xlinker','@rpath/GlassPlatterDock.dylib','-o',dylib)
     pref=b/'GlassPlatterDockPrefs'
@@ -35,7 +36,7 @@ def build(arch):
         run('codesign','--verify','--strict',f)
         deps=output('xcrun','otool','-L',str(f))
         (b/(f.name+'.dependencies.txt')).write_text(deps+'\n')
-        if arch=='arm64e': assert '/usr/lib/libroothide.dylib' in deps
+        assert 'libroothide.dylib' not in deps, 'unused RootHide dependency must not return'
     stage=b/'stage'; base=stage/('var/jb' if arch=='arm64' else '')
     lib=base/'Library/MobileSubstrate/DynamicLibraries'
     pb=base/'Library/PreferenceBundles/GlassPlatterDockPrefs.bundle'
@@ -56,7 +57,7 @@ def build(arch):
     # Seal the complete bundle after resources have been staged.
     run('codesign','--force','--sign','-','--timestamp=none',pb)
     run('codesign','--verify','--strict',pb)
-    dest=R/'dist'/f'com.ning.glassplatterdock_0.1.0_iphoneos-{arch}.deb'
+    dest=R/'dist'/f'com.ning.glassplatterdock_0.1.1_iphoneos-{arch}.deb'
     digest=mkdeb.build(stage,dest)
     (dest.with_suffix('.deb.sha256')).write_text(digest+'  '+dest.name+'\n')
     print(json.dumps({'file':str(dest),'sha256':digest,'arch':arch,'native_build':True,'device_test':False}))
